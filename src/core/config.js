@@ -140,7 +140,7 @@ export const DEFAULTS = {
     http: { urlTemplate: '', method: 'GET', headers: '', body: '', sampleRate: 24000, fallback: 'windows' },
     // 豆包语音（火山引擎）预设：地址、请求头、请求体全内置，只留 API Key + 音色给人填
     // resourceId 留空 = 按音色自动配（1.0 音色配 seed-tts-1.0，2.0 音色配 seed-tts-2.0）
-    volcano: { apiKey: '', resourceId: '', voiceType: 'zh_female_vv_uranus_bigtts', speedRatio: 1 },
+    volcano: { apiKey: '', resourceId: '', voiceType: 'zh_female_vv_uranus_bigtts', customVoiceType: '', customResourceId: 'seed-icl-2.0', speedRatio: 1 },
     // Breeze 语音：cloud 走 BreezeBlue（`POST {url}/v1/text-to-speech/{音色id}` + xi-api-key），
     // local 走本机自建 breeze_infer（`POST {url}/v1/audio/speech` 的 multipart 表单）；语气写在 instructions 里（中文）。
     breeze: {
@@ -669,6 +669,10 @@ export function normalize(raw) {
   c.voice.volcano.resourceId = ['seed-tts-1.0', 'seed-tts-2.0'].includes(String(c.voice.volcano.resourceId))
     ? String(c.voice.volcano.resourceId)
     : ''
+  c.voice.volcano.customVoiceType = String(c.voice.volcano.customVoiceType ?? '').trim().slice(0, 120)
+  c.voice.volcano.customResourceId = ['seed-icl-2.0', 'seed-icl-1.0', 'seed-icl-1.0-concurr'].includes(c.voice.volcano.customResourceId)
+    ? c.voice.volcano.customResourceId
+    : DEFAULTS.voice.volcano.customResourceId
   c.voice.volcano.speedRatio = num(c.voice.volcano.speedRatio, 1, 0.5, 2)
   // Breeze 语音：地址 / 音色 id / 语气说明；Key 不回显（publicConfig 里换成 keySet）
   if (!isObj(c.voice.breeze)) c.voice.breeze = structuredClone(DEFAULTS.voice.breeze)

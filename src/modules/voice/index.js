@@ -131,12 +131,15 @@ export default {
     api.route('/voice/volcano-preview', async (req) => {
       const b = await http.body(req)
       const saved = api.config().voice.volcano || {}
-      const c = {
-        apiKey: String(b.apiKey || '').trim() || String(saved.apiKey || ''),
-        voiceType: String(b.voiceType || saved.voiceType || '').trim(),
-        resourceId: String(b.resourceId || saved.resourceId || '').trim(),
-        speedRatio: Number(b.speedRatio) || Number(saved.speedRatio) || 1,
-      }
+      // 空白复刻 ID 是明确切回预置，不能用 || 回退到上次保存的复刻 ID。
+      const c = normalize({ voice: { volcano: {
+        apiKey: String(b.apiKey || '').trim() || saved.apiKey,
+        voiceType: b.voiceType ?? saved.voiceType,
+        resourceId: b.resourceId ?? saved.resourceId,
+        customVoiceType: b.customVoiceType ?? saved.customVoiceType,
+        customResourceId: b.customResourceId ?? saved.customResourceId,
+        speedRatio: b.speedRatio ?? saved.speedRatio,
+      } } }).voice.volcano
       const pool = b.keyPool ? mergeFromPanel(api.config(), { voice: { keyPools: { volcano: b.keyPool } } }).voice.keyPools.volcano : api.config().voice.keyPools?.volcano
       if (!c.apiKey && !pool?.accounts?.some(a => a.apiKey)) return { ok: false, message: '先在上面把 API Key 填上，再试听' }
       try {

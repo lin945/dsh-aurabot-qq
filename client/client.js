@@ -3071,7 +3071,12 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
       // 试听用面板上现在这一份（Key 没保存也能听），不用先存配置
       const preview = async () => {
         setPv({ src: '', busy: true, err: '' })
-        const r = await post('/voice/volcano-preview', { keyPool: draft.voice.keyPools?.volcano, apiKey: cv.apiKey || '', voiceType: cv.voiceType || '', resourceId: cv.resourceId || '', speedRatio: cv.speedRatio })
+        const r = await post('/voice/volcano-preview', {
+          keyPool: draft.voice.keyPools?.volcano, apiKey: cv.apiKey || '',
+          voiceType: cv.voiceType || '', resourceId: cv.resourceId || '',
+          customVoiceType: cv.customVoiceType || '', customResourceId: cv.customResourceId || 'seed-icl-2.0',
+          speedRatio: cv.speedRatio,
+        })
         if (r && r.ok) setPv({ src: 'data:' + r.mime + ';base64,' + r.data, busy: false, err: '' })
         // 后端还是老进程时，这个接口根本不存在，插件框架会统一回「模块没开」——别让人去翻「已安装」
         else if (r && r.moduleOff) setPv({ src: '', busy: false, err: '试听接口还没生效：把 DeepSeek Harness 关掉重开一次，再回来点这个' })
@@ -3081,15 +3086,36 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
         h(Row, { key: 'k', label: 'API Key', hint: '火山控制台左侧「API Key」里那一串；只存在这台电脑上，存过就不再显示' },
           f.text('voice.volcano.apiKey', { type: 'password', size: 'wide', placeholder: cv.apiKeySet ? '已保存（不改就留空）' : '粘进来就行，别的都不用填' }),
           h('a', { key: 'open', className: 'ab-btn sm', href: 'https://console.volcengine.com/speech/new/setting/apikeys?projectName=default', target: '_blank', rel: 'noreferrer', style: { marginLeft: 8 } }, '打开控制台拿 Key')),
-        h(Row, { key: 'v', label: '音色', hint: cur ? cur.ver + ' 音色，自动配 ' + cur.resourceId : '清单里没有的 id，直接填在配置里也能用' },
+        h(Row, { key: 'v', label: '预置音色', hint: cur ? cur.ver + ' 音色，自动配 ' + cur.resourceId : '留空下方的复刻音色 ID 时使用预置音色' },
           list === null
             ? h('span', { className: 'ab-muted' }, '正在读音色清单…')
             : voices.length
-              ? [
-                h(Select, { key: 's', value: cv.voiceType || '', options: opts, width: 320, onChange: pick }),
-                h(Btn, { key: 'b', small: true, disabled: pv.busy, onClick: preview }, pv.busy ? '念着呢…' : '试听这个'),
-              ]
-              : h('span', { className: 'ab-muted' }, '没读到音色清单：把 DeepSeek Harness 关掉重开一次，再打开面板')),
+              ? h(Select, { value: cv.voiceType || '', options: opts, width: 320, onChange: pick })
+              : h('span', { className: 'ab-muted' }, '没读到预置音色清单，不影响填写复刻音色')),
+        h(Row, { key: 'clone', label: '复刻音色 ID', hint: '填入控制台的复刻音色 ID 后优先使用该音色；清空即恢复预置音色' },
+          h('input', {
+            className: 'ab-input wide', 'aria-label': '复刻音色 ID', placeholder: '例如 S_…（可留空）', maxLength: 120,
+            value: cv.customVoiceType || '',
+            onChange: (e) => {
+              setDraft(setPath(draft, 'voice.volcano.customVoiceType', e.target.value))
+              setPv({ src: '', busy: false, err: '' })
+            },
+          })),
+        String(cv.customVoiceType || '').trim() ? h(Row, { key: 'clone-model', label: '复刻模型', hint: '与控制台已开通的声音复刻版本一致' },
+          h(Select, {
+            value: cv.customResourceId || 'seed-icl-2.0', ariaLabel: '复刻模型', width: 250,
+            options: [
+              { value: 'seed-icl-2.0', label: '声音复刻 2.0' },
+              { value: 'seed-icl-1.0', label: '声音复刻 1.0（字符版）' },
+              { value: 'seed-icl-1.0-concurr', label: '声音复刻 1.0（并发版）' },
+            ],
+            onChange: (v) => {
+              setDraft(setPath(draft, 'voice.volcano.customResourceId', v))
+              setPv({ src: '', busy: false, err: '' })
+            },
+          })) : null,
+        h(Row, { key: 'preview', label: '试听' },
+          h(Btn, { small: true, disabled: pv.busy, onClick: preview }, pv.busy ? '念着呢…' : '试听这个')),
         h(Row, { key: 's', label: '语速', hint: '1.0 是原速；拖动调整，范围 0.5～2.0' },
           h(Range, {
             min: 0.5,
@@ -3107,7 +3133,7 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
           h('a', { key: 'k2', href: 'https://console.volcengine.com/speech/new/setting/apikeys?projectName=default', target: '_blank', rel: 'noreferrer' }, 'API Key'),
           '（别的服务的 Key 不通用）、',
           h('a', { key: 'o2', href: 'https://console.volcengine.com/speech/app', target: '_blank', rel: 'noreferrer' }, '开通管理'),
-          '（新账号要在「语音合成大模型」那一项点开通，开通后等几分钟生效）。音色也要账号里开通过才能念，报「speaker permission denied」就换一个。'),
+          '（预置音色开通「语音合成大模型」，复刻音色开通相应版本的「声音复刻」，并确保 Key 有权使用该音色）。'),
       ]
     }
 

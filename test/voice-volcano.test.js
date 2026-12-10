@@ -25,9 +25,10 @@ await new Promise((done) => server.listen(0, '127.0.0.1', done))
 // 接口地址本来写死在上游，这里指到假服务
 process.env.AURABOT_VOLCANO_URL = `http://127.0.0.1:${server.address().port}/tts`
 
-const { volcanoSynth, volcanoResourceFor } = await import('../src/voice/tts.js')
+const { volcanoSynth, volcanoResourceFor, textToSpeech } = await import('../src/voice/tts.js')
 const { VOLCANO_VOICES } = await import('../src/voice/volcano-voices.js')
 const { normalize, publicConfig, mergeFromPanel, DEFAULTS } = await import('../src/core/config.js')
+const { default: voiceModule } = await import('../src/modules/voice/index.js')
 
 const mp3 = Buffer.alloc(900, 0x55)
 mp3.write('ID3', 0, 'ascii')
@@ -148,4 +149,63 @@ test('面板没动密码框（传空串）时保留原来的 Key', () => {
   const cur = normalize({ voice: { engine: 'volcano', volcano: { apiKey: 'sk-keep-me' } } })
   const next = mergeFromPanel(cur, { voice: { volcano: { apiKey: '' } } })
   assert.equal(next.voice.volcano.apiKey, 'sk-keep-me')
+})
+
+test('已保存的复刻音色用于正式合成：音色不按预置命名猜版本', async () => {
+  hits.length = 0
+  respond = (res) => res.end(stream())
+  const voice = normalize({ voice: { engine: 'volcano', volcano: conf({
+    resourceId: 'seed-tts-2.0', customVoiceType: '  S_TestSpeaker  ', customResourceId: 'seed-icl-1.0-concurr',
+  }) } }).voice
+  const r = await textToSpeech('你好呀', voice)
+  assert.equal(r.engine, 'volcano')
+  assert.equal(hits.length, 1)
+  assert.equal(hits[0].headers['x-api-resource-id'], 'seed-icl-1.0-concurr')
+  assert.equal(JSON.parse(hits[0].body).req_params.speaker, 'S_TestSpeaker')
+  assert.deepEqual(readFileSync(r.file), mp3)
+})
+
+test('复刻设置默认 2.0，保存后可清空并恢复原来的预置音色', () => {
+  const cur = normalize({ voice: { volcano: conf({ customVoiceType: ' S_TestSpeaker ', customResourceId: 'unsupported' }) } })
+  assert.equal(cur.voice.volcano.customVoiceType, 'S_TestSpeaker')
+  assert.equal(cur.voice.volcano.customResourceId, 'seed-icl-2.0')
+  assert.equal(cur.voice.volcano.voiceType, 'zh_female_vv_uranus_bigtts')
+  const next = normalize(mergeFromPanel(cur, { voice: { volcano: { customVoiceType: '' } } }))
+  assert.equal(next.voice.volcano.customVoiceType, '')
+  assert.equal(next.voice.volcano.voiceType, cur.voice.volcano.voiceType)
+})
+
+test('试听使用未保存的复刻 ID 和版本，清空后试听预置音色而不是存过的复刻音色', async () => {
+  hits.length = 0
+  respond = (res) => res.end(stream())
+  const routes = new Map()
+  const saved = normalize({ voice: { volcano: conf({
+    resourceId: 'seed-tts-2.0', customVoiceType: 'S_StoredSpeaker', customResourceId: 'seed-icl-2.0',
+  }) } })
+  let dispose
+  voiceModule.setup({
+    core: { http: { body: async (req) => req } },
+    dataDir, config: () => saved, route: (path, fn) => routes.set(path, fn),
+    onDispose: (fn) => { dispose = fn }, every: () => {},
+  })
+  try {
+    const preview = routes.get('/voice/volcano-preview')
+    const custom = await preview({ apiKey: '', customVoiceType: ' S_NewSpeaker ', customResourceId: 'seed-icl-1.0' })
+    assert.equal(custom.ok, true, custom.message)
+    assert.deepEqual(Buffer.from(custom.data, 'base64'), mp3)
+    assert.equal(hits[0].headers['x-api-key'], 'sk-test-key')
+    assert.equal(hits[0].headers['x-api-resource-id'], 'seed-icl-1.0')
+    assert.equal(JSON.parse(hits[0].body).req_params.speaker, 'S_NewSpeaker')
+
+    const preset = await preview({ voiceType: 'zh_female_qinqienvsheng_moon_bigtts', resourceId: '', customVoiceType: '' })
+    assert.equal(preset.ok, true, preset.message)
+    assert.equal(hits[1].headers['x-api-resource-id'], 'seed-tts-1.0')
+    assert.equal(JSON.parse(hits[1].body).req_params.speaker, 'zh_female_qinqienvsheng_moon_bigtts')
+    assert.equal(saved.voice.volcano.customVoiceType, 'S_StoredSpeaker', '试听不会改已保存的配置')
+  } finally { dispose?.() }
+})
+
+test('复刻音色与资源不匹配时提示检查复刻版本、训练状态和权限', async () => {
+  respond = (res) => res.end(JSON.stringify({ code: 55000000, message: 'mismatched with speaker' }))
+  await assert.rejects(() => volcanoSynth('嗨', conf({ customVoiceType: 'S_TestSpeaker' })), /训练状态.*复刻版本/)
 })

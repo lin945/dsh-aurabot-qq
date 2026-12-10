@@ -45,7 +45,7 @@ function loadPanel() {
   const source = CLIENT()
   const marker = '    exports.apply = apply'
   assert.ok(source.includes(marker), 'client.js 的导出锚点变了，测试要跟着改')
-  const inject = '    exports.panelTest = { AurabotPage, TABS }\n' + marker
+  const inject = '    exports.panelTest = { AurabotPage, TABS, VolcanoVoice }\n' + marker
   const script = new Script(source.replace(marker, inject), { filename: 'client/client.js' })
   const store = new Map()
   const calls = []
@@ -201,4 +201,36 @@ test('TABS 每个 id 都在 body 映射里有落点（防「映射到不存在�
   for (const t of p.panelTest.TABS) {
     assert.match(mapBody, new RegExp(`\\b${t.id}: [A-Za-z]+`), `TABS 里的 ${t.id} 在 body 映射里没有落点`)
   }
+})
+
+test('豆包面板不依赖预置清单即可输入、选择复刻版本和试听', async () => {
+  const panel = loadPanel()
+  let draft = { voice: { volcano: { voiceType: 'preset', apiKeySet: true } } }
+  const render = () => panel.render('VolcanoVoice', { draft, setDraft: v => { draft = v } })
+  const nodes = (tree) => Array.isArray(tree) ? tree.flatMap(nodes) : tree?.type ? [tree, ...nodes(tree.children)] : []
+  const field = ({ tree }) => nodes(tree).find(n => n.props['aria-label'] === '复刻音色 ID')
+  const models = ({ raw }) => raw.find(n => n?.props.key === 'clone-model')?.children[0]
+  const listen = ({ tree }) => nodes(tree).find(n => n.type === 'button' && text(n) === '试听这个')
+
+  const initial = render()
+  assert.equal(models(initial), undefined)
+  assert.equal(field(initial).props.value, '')
+  field(initial).props.onChange({ target: { value: 'S_ExampleSpeaker' } })
+
+  const custom = render()
+  assert.equal(field(custom).props.value, 'S_ExampleSpeaker')
+  assert.equal(models(custom).props.value, 'seed-icl-2.0')
+  models(custom).props.onChange('seed-icl-1.0')
+  await listen(render()).props.onClick()
+  const req = panel.calls.find(c => c.url.endsWith('/voice/volcano-preview'))
+  assert.equal(req.body.customVoiceType, 'S_ExampleSpeaker')
+  assert.equal(req.body.customResourceId, 'seed-icl-1.0')
+
+  field(render()).props.onChange({ target: { value: '' } })
+  const cleared = render()
+  assert.equal(models(cleared), undefined)
+  await listen(cleared).props.onClick()
+  const preset = panel.calls.find(c => c.url.endsWith('/voice/volcano-preview'))
+  assert.equal(preset.body.customVoiceType, '')
+  assert.equal(preset.body.voiceType, 'preset')
 })
