@@ -1,4 +1,5 @@
 import { normalizePools, maskPools, restorePoolKeys } from '../voice/key-pool.mjs'
+import { DEFAULT_REFERENCE_FORMATS, normalizeReferenceFormats } from '../features/image-reference-format.js'
 import { normalizeRatios } from './compaction-tune.js'
 import { normalizeMemberFilter } from '../chat/member-filter.js'
 // 插件配置：默认值 + 归一化 + 读写。配置文件 ~/.dsh/plugins-data/aurabot/config.json
@@ -99,6 +100,8 @@ export const DEFAULTS = {
     stylePrompt: '', // 每次生图自动加在前面的风格描述
     ownerOnly: true, // 只有主人能让她画
     seeOwn: true, // 「让她画完自己看一眼」：开着才把画好的图交给她看
+    referenceFormats: [...DEFAULT_REFERENCE_FORMATS], // 出站参考图格式，不影响识图或存图
+    convertReferencesToPng: false,
     img2img: true, // 允许参考聊天图片 / 自己的画作来改画
     allowGif: false, // 明确请求动图时才允许 format=gif，普通画图仍沿用静态路径
     galleryShown: 20, // 面板「她的画作」显示最近几张（1~50；只影响显示，不删文件）
@@ -1043,6 +1046,8 @@ export function normalize(raw) {
   c.imageGen.ownerOnly = bool(c.imageGen.ownerOnly, true)
   c.imageGen.seeOwn = bool(c.imageGen.seeOwn, true)
   c.imageGen.img2img = bool(c.imageGen.img2img, true)
+  c.imageGen.referenceFormats = normalizeReferenceFormats(c.imageGen.referenceFormats)
+  c.imageGen.convertReferencesToPng = bool(c.imageGen.convertReferencesToPng, false)
   c.imageGen.allowGif = bool(c.imageGen.allowGif, false)
   if (!/^\d{3,4}x\d{3,4}$/.test(String(c.imageGen.size))) c.imageGen.size = '1024x1024'
   c.imageGen.galleryShown = Math.min(50, Math.max(1, Math.round(Number(c.imageGen.galleryShown) || 20)))

@@ -52,7 +52,7 @@ function loadPanel() {
     + '      typeof PersonaMemory !== "undefined" && { PersonaMemory },\n'
     + '      typeof ContentTab !== "undefined" && { ContentTab },\n'
     + '      typeof Card !== "undefined" && { Card },\n'
-    + '      { TABS, TAB_MODS, NAV_GROUPS, NAV_ALIAS })\n' + marker
+    + '      { TABS, TAB_MODS, NAV_GROUPS, NAV_ALIAS, ImageGen })\n' + marker
   const script = new Script(source.replace(marker, inject), { filename: 'client/client.js' })
   const store = new Map()
   const calls = []
@@ -409,4 +409,25 @@ test('记忆页折叠卡：向量/重排/整理参数收进「高级调优」折
   head.props.onClick()
   ;({ tree } = p.render('Card', props, '低频参数内容'))
   assert.ok(text(tree).includes('低频参数内容'), '展开后 children 要渲染')
+})
+
+test('生图面板参考图白名单与 PNG 转换各自保存到草稿', () => {
+  const { React, panelTest } = loadPanel()
+  let draft = { imageGen: { provider: 'openai', fallbacks: [] } }
+  const render = () => {
+    React.reset()
+    return panelTest.ImageGen({ st: {}, draft, setDraft: (value) => { draft = value }, toast() {}, reload() {} })
+  }
+  let tree = render()
+  const formats = (node) => findAll(node, (x) => x.type === 'input' && x.props.type === 'checkbox')
+  assert.deepEqual(formats(tree).map((x) => x.props.checked), [true, true, true, false])
+  formats(tree)[3].props.onChange()
+  assert.deepEqual([...draft.imageGen.referenceFormats], ['png', 'jpeg', 'webp', 'gif'])
+  tree = render()
+  const convert = find(tree, (x) => x.props.title === '参考图先转 PNG')
+  assert.equal(convert.props.on, false)
+  convert.props.onChange(true)
+  assert.equal(draft.imageGen.convertReferencesToPng, true)
+  assert.equal(draft.imageGen.allowGif, undefined)
+  assert.equal(formats(render())[0].props.disabled, true)
 })

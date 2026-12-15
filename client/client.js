@@ -9698,6 +9698,7 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
     function ImageGen({ st, draft, setDraft, toast, reload }) {
       const f = useField(draft, setDraft)
       const c = draft.imageGen
+      const referenceFormats = Array.isArray(c.referenceFormats) && c.referenceFormats.length ? c.referenceFormats : ['png', 'jpeg', 'webp']
       // 扩展模块「生图 · DSH 已接入模型」（id: dsh-image）自带面板和设置。以前它在同一个
       // 「生图」页下面再单独占一张卡，等于同一个开关 / 模型下拉出现两遍；现在把它收进
       // 「接口格式」当第五种接法，只在这一处出现（面板本身仍然由模块自己的 panel.js 画）。
@@ -9878,6 +9879,14 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
           h(Row, { label: '固定风格', hint: '每次画都会加在描述前面' }, f.text('imageGen.stylePrompt', { size: 'wide', placeholder: '例如：日系二次元，柔和光线，蓝白配色' })),
           h(Row, { label: '限制生图权限', hint: '开启时主人和权限页授权的私聊对象可以生图；关闭后允许白名单中的聊天使用。' }, f.sw('imageGen.ownerOnly')),
           h(Row, { label: '允许参考图改画', hint: '默认开启，只接受当前聊天收到的图、引用图或图库文件名；Codex 订阅暂不支持' }, f.sw('imageGen.img2img')),
+          !isCodex ? h(Row, { label: '允许的参考图格式', hint: '检查发送给接口的图片；GIF 需要接口支持。至少保留一种。' },
+            h('div', { className: 'ab-flex', style: { gap: 10, flexWrap: 'wrap' } },
+              [['png', 'PNG'], ['jpeg', 'JPEG'], ['webp', 'WebP'], ['gif', 'GIF']].map(([id, label]) => {
+                const checked = referenceFormats.includes(id)
+                const disabled = checked && (referenceFormats.length === 1 || (id === 'png' && c.convertReferencesToPng))
+                return h('label', { key: id }, h('input', { type: 'checkbox', checked, disabled, onChange: () => setDraft(setPath(draft, 'imageGen.referenceFormats', checked ? referenceFormats.filter(v => v !== id) : [...referenceFormats, id])) }), ' ', label)
+              }))) : null,
+          !isCodex ? h(Row, { label: '参考图先转 PNG', hint: '默认关闭。开启后静态 PNG 原样发送，其余转为单帧 PNG（动图只取第一帧）；允许格式必须包含 PNG。' }, f.sw('imageGen.convertReferencesToPng', { title: '参考图先转 PNG', disabled: !c.convertReferencesToPng && !referenceFormats.includes('png') })) : null,
           !isCustom && !isCodex ? h(Row, { label: '允许按需生成 GIF', hint: '接口需支持 GIF。明确说“动图”或“动起来”时才用，普通画图保持静态；默认生成约 1.6 秒短循环，可能更慢、更费额度。' }, f.sw('imageGen.allowGif', { title: '允许按需生成 GIF' })) : null,
           h(Row, { label: '让ta画完自己看一眼', hint: '开着才把画好的图传给ta看（模型不支持看图时自动不传）；关掉就只回一句「画好了」，不传图' }, f.sw('imageGen.seeOwn')),
           isCustom ? h('div', { className: 'ab-note', style: { marginTop: 10 } }, '例子：地址填 https://image.pollinations.ai/prompt/{prompt}，再加 model=flux-anime、width=1080、height=1920、nologo=true 四个参数，GET 就会请求 …/prompt/<提示词>?model=flux-anime&width=1080&…') : null,

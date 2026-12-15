@@ -10,6 +10,7 @@ import { createCodexAuth } from './codex-auth.js'
 import { createCodexImage } from './codex-image.js'
 import { mimeOf } from '../chat/inbound.js'
 import { drawFormat, gifError, gifSizeFor, gifFrameCount, GIF_FIELDS } from './image-format.js'
+import { prepareImageReferences } from './image-reference-format.js'
 import { imageToolBlock } from '../core/img.js'
 import { canSeeImages } from '../core/llm.js'
 import { imageSizeFor, normalizeRequestedSize } from './image-shape.js'
@@ -119,7 +120,7 @@ export function minimaxBaseUrl (baseUrl) {
 /** MiniMax 参考图校验：官方 /images/edits 不支持 GIF（JPG/JPEG/PNG/WEBP/HEIC/HEIF）。 */
 function assertMinimaxReferences (refs) {
   if ((refs || []).some((buf) => String(mimeOf(buf)) === 'image/gif')) {
-    throw new Error('MiniMax H3 的参考图不支持 GIF（官方只支持 JPG/PNG/WEBP/HEIC）；请换一张静态图，或先把 GIF 转成 PNG 再试')
+    throw Object.assign(new Error('MiniMax H3 的参考图不支持 GIF；请换一张静态图，或开启参考图转 PNG'), { code: 'IMAGE_REFERENCE_FORMAT' })
   }
 }
 
@@ -307,7 +308,7 @@ async function valueToBuffer (v) {
   throw new Error('生图接口返回的既不是图片地址也不是图片')
 }
 
-export function createImageGen({ getConfig, log, local, dsh, fetchImpl, codexAuth, upstream }) {
+export function createImageGen({ getConfig, log, local, dsh, fetchImpl, codexAuth, upstream, convertReference }) {
   const fetch = fetchImpl || ((...args) => globalThis.fetch(...args))
   const auth = codexAuth || createCodexAuth({ log, fetchImpl: fetch })
   const viaCodex = createCodexImage({ auth, fetchImpl: fetch, log })
@@ -325,13 +326,14 @@ export function createImageGen({ getConfig, log, local, dsh, fetchImpl, codexAut
     const c = { ...config, size: requestedSize || imageSizeFor(shape, config) }
     c.gif = gif
     if (gif && !requestedSize) c.size = gifSizeFor(shape, config)
-    const refs = images ?? (image ? [image] : [])
+    let refs = images ?? (image ? [image] : [])
     const refLimit = c.provider === 'minimax' ? 16 : 8
     if (!Array.isArray(refs) || refs.length > refLimit || refs.some((buf) => !Buffer.isBuffer(buf) || !String(mimeOf(buf)).startsWith('image/'))) throw new Error(`参考图须为最多 ${refLimit} 张可用图片`)
     if (image != null && (!Buffer.isBuffer(image) || !String(mimeOf(image)).startsWith('image/'))) throw new Error('参考图不是可用的图片')
-    if (c.provider === 'minimax') assertMinimaxReferences(refs)
+    if (refs.length && c.img2img === false) throw new Error('参考图功能已关闭')
+    if (c.provider === 'minimax' && c.convertReferencesToPng !== true) assertMinimaxReferences(refs)
+    refs = await prepareImageReferences(refs, c, { ffmpegPath: cfg.bili?.ffmpegPath, convert: convertReference })
     image = refs[0] || null
-    if (image && c.img2img === false) throw new Error('参考图功能已关闭')
     // 外部生图模块（如社区库的「生图 · DSH 已接入模型」）：它明确接管时就用它，返回 null 则照旧。
     // 只在没有参考图时询问：对话模型通道没有统一的编辑协议，图生图落回内置接法。
     if (upstream && !image && !gif) {

@@ -53,9 +53,9 @@ test('GIF 请求失败不会切换备用服务；不添加静态接口兼容参�
  n=0;await generator({},async(url,init)=>{n++;const b=JSON.parse(init.body);assert.equal(b.output_format,'gif');assert.equal(b.frame_count,8);assert.equal(b.response_format,undefined);assert.equal(b.image_size,undefined);return response()}).generate('猫',{format:'gif'});assert.equal(n,1)
 })
 function sandbox(t){const old=process.env.AURABOT_DATA_DIR;const dir=mkdtempSync(join(tmpdir(),'aurabot-gif-'));process.env.AURABOT_DATA_DIR=dir;t.after(()=>{if(old==null)delete process.env.AURABOT_DATA_DIR;else process.env.AURABOT_DATA_DIR=old;rmSync(dir,{recursive:true,force:true})});return dir}
-function tool(t,{owner=true,extra={},fetchImpl=async()=>response()}={}){
+function tool(t,{owner=true,extra={},referenceImage,fetchImpl=async()=>response()}={}){
  sandbox(t);t.mock.method(globalThis,'fetch',fetchImpl);let build;const sent=[];const cfg=config({seeOwn:false,...extra})
- const hub={turnSendersAllOwner:()=>owner,sendText:async()=>({message_id:1}),sendSegments:async(...args)=>{sent.push(args);return {message_id:1}},canSeeImages:async()=>false,lastTextOf:()=>''}
+ const hub={referenceImage,turnSendersAllOwner:()=>owner,sendText:async()=>({message_id:1}),sendSegments:async(...args)=>{sent.push(args);return {message_id:1}},canSeeImages:async()=>false,lastTextOf:()=>''}
  imagegen.setup({config:()=>cfg,log,dsh:{},lazy:()=>({}),route(){},tool:fn=>build=fn,core:{hub,local:{active:()=>false}}})
  return {run:args=>build({chat:{kind:'private',chatId:'private:10001',userId:'10001'},sessionId:'gif-test'}).execute(args),sent}
 }
@@ -80,4 +80,30 @@ test('外部生图接管时拒绝 GIF；未接管时不把 GIF 请求送入不�
  upstream.ready=()=>false
  assert.deepEqual(await generator({},async()=>response(),{upstream}).generate('猫',{format:'gif'}),GIF)
  assert.equal(calls,0)
+})
+
+test('QQ 聊天工具报告第几张参考图被拦下，不向生图接口发请求', async(t)=>{
+ let calls=0
+ const s=tool(t,{referenceImage:async()=>GIF,fetchImpl:async()=>{calls++;return response(PNG)}})
+ const out=await s.run({prompt:'把表情里的猫画成插画',image:'last'})
+ assert.equal(out.ok,false)
+ assert.match(out.message,/参考图 1.*GIF.*允许列表/)
+ assert.equal(calls,0)
+ assert.equal(s.sent.length,0)
+})
+test('QQ 聊天工具把输入 GIF 转 PNG，引用定位与输出设置保持不变', {skip:!findFfmpeg()}, async(t)=>{
+ const seen=[]
+ const s=tool(t,{extra:{convertReferencesToPng:true},referenceImage:async(_chat,source)=>{seen.push(source);return GIF},fetchImpl:async(url,init)=>{
+   assert.match(url,/images\/edits$/)
+   const ref=init.body.get('image')
+   assert.equal(ref.type,'image/png')
+   assert.equal(Buffer.from(await ref.arrayBuffer()).subarray(0,8).toString('hex'),'89504e470d0a1a0a')
+   assert.equal(init.body.get('output_format'),null)
+   return response(PNG)
+ }})
+ const out=await s.run({prompt:'改成插画',image:'quote',notice:'试一下参考图。'})
+ assert.equal(out.ok,true,out.message)
+ assert.deepEqual(seen,['quote'])
+ assert.equal(s.sent.length,1)
+ assert.equal(gifFrameCount(GIF),2)
 })

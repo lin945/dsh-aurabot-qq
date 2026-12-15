@@ -130,3 +130,64 @@ export async function imageToolBlock (dsh, buf, { ffmpegPath = '', maxSide = 102
   }
   return null
 }
+
+const REFERENCE_PNG_MAX_BYTES = 20 * 1024 * 1024
+const REFERENCE_MAX_PIXELS = 25_000_000
+const REFERENCE_MAX_SIDE = 4096
+const REFERENCE_DEMUXERS = { 'image/gif': 'gif', 'image/jpeg': 'jpeg_pipe', 'image/webp': 'webp_pipe' }
+
+/** Decode one frame and encode a real PNG. Never change the original reference. */
+export async function staticReferencePng(buf, { sharp, ffmpeg, timeoutMs = 15000 } = {}) {
+  if (!Buffer.isBuffer(buf) || !buf.length || buf.length > REFERENCE_PNG_MAX_BYTES) return null
+  const demuxer = REFERENCE_DEMUXERS[mimeOf(buf)]
+  if (!demuxer) return null
+  if (typeof sharp === 'function') {
+    try {
+      const out = await sharp(buf, { pages: 1, limitInputPixels: REFERENCE_MAX_PIXELS })
+        .timeout({ seconds: Math.max(1, Math.ceil(timeoutMs / 1000)) })
+        .rotate()
+        .resize({ width: REFERENCE_MAX_SIDE, height: REFERENCE_MAX_SIDE, fit: 'inside', withoutEnlargement: true })
+        .png()
+        .toBuffer()
+      if (out.length <= REFERENCE_PNG_MAX_BYTES && mimeOf(out) === 'image/png') return out
+    } catch {}
+  }
+  if (!ffmpeg) return null
+  return new Promise((resolve) => {
+    let proc
+    try {
+      proc = spawn(ffmpeg, [
+        '-hide_banner', '-loglevel', 'error', '-nostdin', '-protocol_whitelist', 'pipe',
+        '-f', demuxer, '-max_pixels', String(REFERENCE_MAX_PIXELS), '-threads', '1', '-i', 'pipe:0',
+        '-vf', `scale=w='min(iw,${REFERENCE_MAX_SIDE})':h='min(ih,${REFERENCE_MAX_SIDE})':force_original_aspect_ratio=decrease`,
+        '-frames:v', '1', '-c:v', 'png', '-threads', '1', '-f', 'image2pipe', 'pipe:1',
+      ], { windowsHide: true })
+    } catch { return resolve(null) }
+    const chunks = []
+    let total = 0
+    let settled = false
+    const finish = (value, kill = false) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      if (kill) { try { proc.kill('SIGKILL') } catch {} }
+      resolve(value)
+    }
+    const timer = setTimeout(() => finish(null, true), timeoutMs)
+    proc.stdout.on('data', (chunk) => {
+      if (settled) return
+      total += chunk.length
+      if (total > REFERENCE_PNG_MAX_BYTES) return finish(null, true)
+      chunks.push(chunk)
+    })
+    proc.stderr.resume()
+    proc.stdin.on('error', (e) => { if (e.code !== 'EPIPE') finish(null, true) })
+    proc.on('error', () => finish(null))
+    proc.on('close', (code) => {
+      if (settled) return
+      const out = code === 0 ? Buffer.concat(chunks, total) : null
+      finish(out && mimeOf(out) === 'image/png' ? out : null)
+    })
+    proc.stdin.end(buf)
+  })
+}
