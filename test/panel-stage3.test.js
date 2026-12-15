@@ -420,7 +420,7 @@ test('生图面板参考图白名单与 PNG 转换各自保存到草稿', () => 
   }
   let tree = render()
   const formats = (node) => findAll(node, (x) => x.type === 'input' && x.props.type === 'checkbox')
-  assert.deepEqual(formats(tree).map((x) => x.props.checked), [true, true, true, false])
+  assert.deepEqual(formats(tree).map((x) => x.props.checked), [true, true, true, false, false, false])
   formats(tree)[3].props.onChange()
   assert.deepEqual([...draft.imageGen.referenceFormats], ['png', 'jpeg', 'webp', 'gif'])
   tree = render()
@@ -428,7 +428,7 @@ test('生图面板参考图白名单与 PNG 转换各自保存到草稿', () => 
   for (const limit of ['20 MiB', '2500 万像素', '4096 px', '15 秒']) {
     assert.ok(text(visible).includes(limit), `应在面板显示转换限制：${limit}`)
   }
-  const convert = find(tree, (x) => x.props.title === '参考图先转 PNG')
+  const convert = find(tree, (x) => x.props.title === '不支持的格式转 PNG')
   assert.equal(convert.props.on, false)
   convert.props.onChange(true)
   assert.equal(draft.imageGen.convertReferencesToPng, true)

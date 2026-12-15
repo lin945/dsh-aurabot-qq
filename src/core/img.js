@@ -134,12 +134,12 @@ export async function imageToolBlock (dsh, buf, { ffmpegPath = '', maxSide = 102
 const REFERENCE_PNG_MAX_BYTES = 20 * 1024 * 1024
 const REFERENCE_MAX_PIXELS = 25_000_000
 const REFERENCE_MAX_SIDE = 4096
-const REFERENCE_DEMUXERS = { 'image/gif': 'gif', 'image/jpeg': 'jpeg_pipe', 'image/webp': 'webp_pipe' }
+const REFERENCE_DEMUXERS = { 'image/gif': 'gif', 'image/jpeg': 'jpeg_pipe', 'image/webp': 'webp_pipe', 'image/bmp': 'bmp_pipe', 'image/tiff': 'tiff_pipe' }
 
 /** Decode one frame and encode a real PNG. Never change the original reference. */
-export async function staticReferencePng(buf, { sharp, ffmpeg, timeoutMs = 15000 } = {}) {
+export async function staticReferencePng(buf, { sharp, ffmpeg, mime = mimeOf(buf), timeoutMs = 15000 } = {}) {
   if (!Buffer.isBuffer(buf) || !buf.length || buf.length > REFERENCE_PNG_MAX_BYTES) return null
-  const demuxer = REFERENCE_DEMUXERS[mimeOf(buf)]
+  const demuxer = Object.hasOwn(REFERENCE_DEMUXERS, mime) ? REFERENCE_DEMUXERS[mime] : null
   if (!demuxer) return null
   if (typeof sharp === 'function') {
     try {
@@ -158,7 +158,10 @@ export async function staticReferencePng(buf, { sharp, ffmpeg, timeoutMs = 15000
     try {
       proc = spawn(ffmpeg, [
         '-hide_banner', '-loglevel', 'error', '-nostdin', '-protocol_whitelist', 'pipe',
-        '-f', demuxer, '-max_pixels', String(REFERENCE_MAX_PIXELS), '-threads', '1', '-i', 'pipe:0',
+        '-f', demuxer,
+        // TIFF needs an explicit frame size on a non-seekable input.
+        ...(mime === 'image/tiff' ? ['-frame_size', String(buf.length)] : []),
+        '-max_pixels', String(REFERENCE_MAX_PIXELS), '-threads', '1', '-i', 'pipe:0',
         '-vf', `scale=w='min(iw,${REFERENCE_MAX_SIDE})':h='min(ih,${REFERENCE_MAX_SIDE})':force_original_aspect_ratio=decrease`,
         '-frames:v', '1', '-c:v', 'png', '-threads', '1', '-f', 'image2pipe', 'pipe:1',
       ], { windowsHide: true })

@@ -10,7 +10,7 @@ import { createCodexAuth } from './codex-auth.js'
 import { createCodexImage } from './codex-image.js'
 import { mimeOf } from '../chat/inbound.js'
 import { drawFormat, gifError, gifSizeFor, gifFrameCount, GIF_FIELDS } from './image-format.js'
-import { prepareImageReferences } from './image-reference-format.js'
+import { prepareImageReferences, referenceMimeOf } from './image-reference-format.js'
 import { imageToolBlock } from '../core/img.js'
 import { canSeeImages } from '../core/llm.js'
 import { imageSizeFor, normalizeRequestedSize } from './image-shape.js'
@@ -108,7 +108,7 @@ export function minimaxImageBody ({ prompt, image, images = [], size, count, cfg
     body.area = area
   }
   body.response_format = n * outputPixels > B64_AREA_LIMIT ? 'url' : 'b64_json'
-  if (refs.length) body.images = refs.map((buf) => ({ image_url: `data:${mimeOf(buf)};base64,${buf.toString('base64')}` }))
+  if (refs.length) body.images = refs.map((buf) => ({ image_url: `data:${referenceMimeOf(buf)};base64,${buf.toString('base64')}` }))
   return { endpoint: refs.length ? 'edits' : 'generations', body, images: refs }
 }
 
@@ -173,7 +173,7 @@ export async function resolveDrawImage(image, { hub, chat }) {
     if (!path || !lstatSync(path).isFile()) throw new Error('找不到这张画作，请使用图库里的文件名')
     buf = readFileSync(path)
   }
-  if (!Buffer.isBuffer(buf) || !String(mimeOf(buf)).startsWith('image/')) throw new Error('参考图不是可用的图片')
+  if (!Buffer.isBuffer(buf) || !referenceMimeOf(buf).startsWith('image/')) throw new Error('参考图不是可用的图片')
   return buf
 }
 
@@ -328,11 +328,11 @@ export function createImageGen({ getConfig, log, local, dsh, fetchImpl, codexAut
     if (gif && !requestedSize) c.size = gifSizeFor(shape, config)
     let refs = images ?? (image ? [image] : [])
     const refLimit = c.provider === 'minimax' ? 16 : 8
-    if (!Array.isArray(refs) || refs.length > refLimit || refs.some((buf) => !Buffer.isBuffer(buf) || !String(mimeOf(buf)).startsWith('image/'))) throw new Error(`参考图须为最多 ${refLimit} 张可用图片`)
-    if (image != null && (!Buffer.isBuffer(image) || !String(mimeOf(image)).startsWith('image/'))) throw new Error('参考图不是可用的图片')
+    if (!Array.isArray(refs) || refs.length > refLimit || refs.some((buf) => !Buffer.isBuffer(buf))) throw new Error(`参考图须为最多 ${refLimit} 张可用图片`)
+    if (image != null && (!Buffer.isBuffer(image) || !referenceMimeOf(image).startsWith('image/'))) throw new Error('参考图不是可用的图片')
     if (refs.length && c.img2img === false) throw new Error('参考图功能已关闭')
-    if (c.provider === 'minimax' && c.convertReferencesToPng !== true) assertMinimaxReferences(refs)
     refs = await prepareImageReferences(refs, c, { ffmpegPath: cfg.bili?.ffmpegPath, convert: convertReference })
+    if (c.provider === 'minimax') assertMinimaxReferences(refs)
     image = refs[0] || null
     // 外部生图模块（如社区库的「生图 · DSH 已接入模型」）：它明确接管时就用它，返回 null 则照旧。
     // 只在没有参考图时询问：对话模型通道没有统一的编辑协议，图生图落回内置接法。
@@ -453,7 +453,7 @@ export function createImageGen({ getConfig, log, local, dsh, fetchImpl, codexAut
     let requestBody
     if (image) {
       requestBody = new FormData()
-      refs.forEach((buf, index) => requestBody.append(refs.length > 1 ? 'image[]' : 'image', new Blob([buf], { type: mimeOf(buf) }), `reference-${index + 1}.` + mimeOf(buf).split('/')[1]))
+      refs.forEach((buf, index) => requestBody.append(refs.length > 1 ? 'image[]' : 'image', new Blob([buf], { type: referenceMimeOf(buf) }), `reference-${index + 1}.` + referenceMimeOf(buf).split('/')[1]))
       for (const [key, value] of Object.entries({ prompt, model: c.model, size: c.size, ...(c.gif ? GIF_FIELDS : {}) })) requestBody.append(key, value)
     }
     let r, j

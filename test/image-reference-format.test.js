@@ -44,7 +44,7 @@ test('默认拦截指定 GIF 并标明序号，不调用主接口或备用接口
 })
 
 test('勾选 GIF 时原样上传，不表示生成结果也是 GIF', async () => {
-  const { gen, calls } = fixture({ referenceFormats: ['png', 'gif'] })
+  const { gen, calls } = fixture({ referenceFormats: ['png', 'gif'], convertReferencesToPng: true }, { convertReference: () => assert.fail('已允许的 GIF 不应转换') })
   await gen.generate('改图', { image: GIF })
   const { url, body } = calls[0]
   assert.equal(url, validUrl + '/images/edits')
@@ -70,7 +70,7 @@ test('转换器失败，或配置禁止 PNG 时，不上传原始 GIF', async ()
   for (const [extra, converted, expected] of [
     [{}, null, /无法转换/],
     [{}, GIF, /无法转换/],
-    [{ referenceFormats: ['gif'] }, PNG, /未包含 PNG/],
+    [{ referenceFormats: ['jpeg'] }, PNG, /未包含 PNG/],
   ]) {
     const { gen, calls } = fixture({ convertReferencesToPng: true, ...extra }, { convertReference: async () => converted })
     await assert.rejects(gen.generate('改图', { image: GIF }), expected)
@@ -83,7 +83,10 @@ test('MiniMax 接法仍拒绝直传 GIF，开启转换后收到 PNG', async () =
   const off = fixture(base)
   await assert.rejects(off.gen.generate('改图', { image: GIF }), /MiniMax.*不支持 GIF/)
   assert.equal(off.calls.length, 0)
-  const on = fixture({ ...base, convertReferencesToPng: true }, { convertReference: async () => PNG })
+  const pass = fixture({ ...base, convertReferencesToPng: true }, { convertReference: () => assert.fail('已允许的 GIF 不应转换') })
+  await assert.rejects(pass.gen.generate('改图', { image: GIF }), /MiniMax.*不支持 GIF/)
+  assert.equal(pass.calls.length, 0)
+  const on = fixture({ ...base, referenceFormats: ['png'], convertReferencesToPng: true }, { convertReference: async () => PNG })
   await on.gen.generate('改图', { image: GIF })
   assert.match(JSON.parse(on.calls[0].body).images[0].image_url, /^data:image\/png;base64,/)
 })
@@ -99,4 +102,26 @@ test('真实两帧 GIF 经过生成入口，以首帧 PNG 上传，输出请求�
   assert.equal(decoded.status, 0, decoded.stderr?.toString())
   assert.deepEqual(decoded.stdout, Buffer.from([255, 0, 0, 255, 0, 0, 255, 0, 0, 255, 0, 0]))
   assert.equal(calls[0].body.get('output_format'), null)
+})
+
+test('BMP、TIFF 选中时保留字节和 MIME，未选中时可转换为 PNG', { skip: !ffmpeg && 'FFmpeg 不可用' }, async () => {
+  const source = (format) => {
+    const made = spawnSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'color=blue:s=16x16',
+      '-frames:v', '1', '-c:v', format, '-threads', '1', '-f', 'image2pipe', 'pipe:1'],
+    { timeout: 5000 })
+    assert.equal(made.status, 0, made.stderr?.toString())
+    return made.stdout
+  }
+  const bmp = source('bmp'), tiff = source('tiff')
+  const allowed = fixture({ referenceFormats: ['png', 'bmp', 'tif'], convertReferencesToPng: true })
+  await allowed.gen.generate('改图', { images: [bmp, tiff] })
+  const raw = allowed.calls[0].body.getAll('image[]')
+  assert.deepEqual(raw.map((x) => [x.name, x.type]), [
+    ['reference-1.bmp', 'image/bmp'], ['reference-2.tiff', 'image/tiff'],
+  ])
+  assert.deepEqual(Buffer.from(await raw[0].arrayBuffer()), bmp)
+  assert.deepEqual(Buffer.from(await raw[1].arrayBuffer()), tiff)
+  const converted = fixture({ convertReferencesToPng: true })
+  await converted.gen.generate('改图', { images: [bmp, tiff] })
+  assert.deepEqual(converted.calls[0].body.getAll('image[]').map((x) => x.type), ['image/png', 'image/png'])
 })
