@@ -412,7 +412,7 @@ test('记忆页折叠卡：向量/重排/整理参数收进「高级调优」折
 })
 
 test('生图面板参考图白名单与 PNG 转换各自保存到草稿', () => {
-  const { React, panelTest } = loadPanel()
+  const { React, panelTest, render: renderExpanded } = loadPanel()
   let draft = { imageGen: { provider: 'openai', fallbacks: [] } }
   const render = () => {
     React.reset()
@@ -424,6 +424,10 @@ test('生图面板参考图白名单与 PNG 转换各自保存到草稿', () => 
   formats(tree)[3].props.onChange()
   assert.deepEqual([...draft.imageGen.referenceFormats], ['png', 'jpeg', 'webp', 'gif'])
   tree = render()
+  const visible = renderExpanded('ImageGen', { st: {}, draft, setDraft() {}, toast() {}, reload() {} }).tree
+  for (const limit of ['20 MiB', '2500 万像素', '4096 px', '15 秒']) {
+    assert.ok(text(visible).includes(limit), `应在面板显示转换限制：${limit}`)
+  }
   const convert = find(tree, (x) => x.props.title === '参考图先转 PNG')
   assert.equal(convert.props.on, false)
   convert.props.onChange(true)

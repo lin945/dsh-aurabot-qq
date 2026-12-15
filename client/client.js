@@ -9886,7 +9886,7 @@ body[data-ds-dark-theme] .ab-root,.ab-root.ab-dark{--ab-shadow:0 1px 2px rgba(0,
                 const disabled = checked && (referenceFormats.length === 1 || (id === 'png' && c.convertReferencesToPng))
                 return h('label', { key: id }, h('input', { type: 'checkbox', checked, disabled, onChange: () => setDraft(setPath(draft, 'imageGen.referenceFormats', checked ? referenceFormats.filter(v => v !== id) : [...referenceFormats, id])) }), ' ', label)
               }))) : null,
-          !isCodex ? h(Row, { label: '参考图先转 PNG', hint: '默认关闭。开启后静态 PNG 原样发送，其余转为单帧 PNG（动图只取第一帧）；允许格式必须包含 PNG。' }, f.sw('imageGen.convertReferencesToPng', { title: '参考图先转 PNG', disabled: !c.convertReferencesToPng && !referenceFormats.includes('png') })) : null,
+          !isCodex ? h(Row, { label: '参考图先转 PNG', hint: '默认关闭。已有 PNG 原样上传；JPEG、WebP、GIF 转为单帧 PNG，动图只取第一帧。允许格式须包含 PNG。每张待转换原图和生成的 PNG 各限 20 MiB；解码最多 2500 万像素，输出最长边 4096 px，每次解码尝试最多 15 秒。' }, f.sw('imageGen.convertReferencesToPng', { title: '参考图先转 PNG', disabled: !c.convertReferencesToPng && !referenceFormats.includes('png') })) : null,
           !isCustom && !isCodex ? h(Row, { label: '允许按需生成 GIF', hint: '接口需支持 GIF。明确说“动图”或“动起来”时才用，普通画图保持静态；默认生成约 1.6 秒短循环，可能更慢、更费额度。' }, f.sw('imageGen.allowGif', { title: '允许按需生成 GIF' })) : null,
           h(Row, { label: '让ta画完自己看一眼', hint: '开着才把画好的图传给ta看（模型不支持看图时自动不传）；关掉就只回一句「画好了」，不传图' }, f.sw('imageGen.seeOwn')),
           isCustom ? h('div', { className: 'ab-note', style: { marginTop: 10 } }, '例子：地址填 https://image.pollinations.ai/prompt/{prompt}，再加 model=flux-anime、width=1080、height=1920、nologo=true 四个参数，GET 就会请求 …/prompt/<提示词>?model=flux-anime&width=1080&…') : null,
